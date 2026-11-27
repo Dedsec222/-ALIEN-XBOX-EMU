@@ -3,6 +3,7 @@
 #include "scarlett_memory_adapter.hpp"
 #include <cstring>
 #include <array>
+#include "../core/direct_module_linker.hpp"
 
 namespace alien {
 
@@ -12,7 +13,8 @@ inline void connectRuntimeMemory(
     uint64_t stackBase,
     uint64_t stackSize,
     uint64_t tebBase,
-    uint64_t tebSize) {
+    uint64_t tebSize,
+    DirectModuleLinker* modules=nullptr) {
 
     using Fault = genesis::GuestMemory64::Fault;
 
@@ -35,7 +37,24 @@ inline void connectRuntimeMemory(
         return false;
     };
 
-    auto check = [&loader, regions](
+    auto findModule = [modules](uint64_t a)
+        -> DirectPeLoader* {
+        if(!modules)
+            return nullptr;
+
+        for(auto& [name,module]:modules->modules){
+            auto* image=module.loader.get();
+
+            if(image &&
+               a>=image->base() &&
+               a-image->base()<image->size())
+                return image;
+        }
+
+        return nullptr;
+    };
+
+    auto check = [&loader, regions, findModule](
         uint64_t a, uint64_t n,
         uint8_t perm) -> Fault {
 
@@ -62,6 +81,18 @@ inline void connectRuntimeMemory(
             }
         }
 
+        if(auto* image=findModule(a)){
+            if(n>image->size()-(a-image->base()))
+                return Fault::unmapped;
+
+            if(!perm)
+                return Fault::none;
+
+            return image->allowed(a,n,perm)
+                ? Fault::none
+                : Fault::permission;
+        }
+
         if (a < loader.base() ||
             a-loader.base() >= loader.size() ||
             n > loader.size()-(a-loader.base()))
@@ -75,8 +106,9 @@ inline void connectRuntimeMemory(
     };
 
     memory.bindExternalMemory(
-        [&loader, contains](uint64_t a) {
+        [&loader, contains, findModule](uint64_t a) {
             return contains(a) ||
+                   findModule(a)!=nullptr ||
                 (a >= loader.base() &&
                  a-loader.base() < loader.size());
         },

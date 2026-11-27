@@ -1,3 +1,15 @@
+#include "module_initializer.hpp"
+#include "module_executor.hpp"
+#include <filesystem>
+#include <map>
+#include "threadpool_api.hpp"
+#include "callback_scheduler.hpp"
+#include "guest_callback.hpp"
+#include "com_bridge.hpp"
+#include "xbox_runtime.hpp"
+#include "host_fault.hpp"
+#include "callret_bridge.hpp"
+#include "crt_initializers.hpp"
 #include <fstream>
 #include <iostream>
 #include "native_import_gateway.hpp"
@@ -121,6 +133,11 @@ public:
 
 
 static int probeActualPE(const char* path){
+    if(!alien::HostFault::install()){
+        fprintf(stderr,"SIGBUS handler setup failed\n");
+        return 1;
+    }
+
 
     try {
         std::ifstream file(
@@ -173,6 +190,12 @@ static int probeActualPE(const char* path){
             [&](const alien::PeImport& imp){
                 return gateway.bind(imp,runtime);
             });
+
+
+        runtime.imports.setImageBase(loader.base());
+
+        printf("[PE MODULE] Main image base: 0x%llx\n",
+               (unsigned long long)loader.base());
 
         if(!gateway.seal())
             throw std::runtime_error(
@@ -227,6 +250,121 @@ static int probeActualPE(const char* path){
         if(!gateway.install(bridge,runtime))
             throw std::runtime_error(
                 "HLE gateway installation failed");
+
+        alien::GuestCallback guestCallback;
+        alien::CallbackScheduler callbackScheduler;
+
+        alien::ThreadpoolApi threadpool(
+            callbackScheduler,bridge,runtime);
+
+        if(!threadpool.install(gateway))
+            throw std::runtime_error(
+                "Threadpool installation failed");
+
+        alien::ModuleExecutor moduleExecutor;
+
+        namespace fs=std::filesystem;
+
+        std::map<std::string,fs::path> dllFiles;
+
+        for(const auto& e:fs::directory_iterator(
+            fs::absolute(fs::path(path)).parent_path())){
+
+            if(!e.is_regular_file())
+                continue;
+
+            auto name=e.path().filename().string();
+
+            for(auto& c:name)
+                if(c>='A' && c<='Z')
+                    c=char(c-'A'+'a');
+
+            if(name.ends_with(".dll"))
+                dllFiles.emplace(name,e.path());
+        }
+
+        alien::DirectModuleLinker moduleLinker(
+            [&](const std::string& name)
+                ->std::vector<std::byte>{
+
+                auto it=dllFiles.find(name);
+
+                if(it==dllFiles.end())
+                    return {};
+
+                std::ifstream f(
+                    it->second,
+                    std::ios::binary|std::ios::ate);
+
+                if(!f)
+                    return {};
+
+                const auto size=f.tellg();
+
+                if(size<=0 || size>536870912)
+                    return {};
+
+                std::vector<std::byte> data(
+                    static_cast<size_t>(size));
+
+                f.seekg(0);
+
+                if(!f.read(
+                    reinterpret_cast<char*>(data.data()),
+                    static_cast<std::streamsize>(
+                        data.size())))
+                    return {};
+
+                return data;
+            },
+            [&](const std::string& dll,
+                const std::string& symbol)->uint64_t{
+
+                return gateway.resolveModuleImport(
+                    dll,symbol,bridge,runtime);
+            });
+
+        gateway.bindGuestAddressQuery(
+            [&](uint64_t address){
+                return moduleLinker.containsAddress(
+                    address);
+            });
+        alien::XboxRuntime xboxRuntime;
+        xboxRuntime.attachScheduler(callbackScheduler);
+
+        if(!xboxRuntime.install(
+            gateway,bridge,runtime))
+            throw std::runtime_error(
+                "Xbox runtime publication failed");
+
+
+
+
+        if(const char* requested=
+            std::getenv("ALIEN_LINK_PROBE")){
+
+            const bool linked=
+                moduleLinker.link(requested);
+
+            printf("\n=== LIVE MODULE LINK REPORT ===\n");
+            printf("Result: %s\n",
+                linked?"LINKED":"FAILED");
+
+            printf("Retained modules: %zu\n",
+                moduleLinker.modules.size());
+
+            printf("Unresolved symbols: %zu\n",
+                moduleLinker.unresolved.size());
+
+            for(const auto& symbol:
+                moduleLinker.unresolved){
+
+                printf("[UNRESOLVED] %s\n",
+                    symbol.c_str());
+            }
+
+            return linked?0:3;
+        }
 
         size_t verified=0;
 
@@ -350,7 +488,7 @@ static int probeActualPE(const char* path){
         alien::connectRuntimeMemory(
             runtime.memory,loader,
             stackAddress,stackSize,
-            tebAddress,tebSize);
+            tebAddress,tebSize,&moduleLinker);
 
         runtime.imports.selectThread(1,tebAddress);
 
@@ -508,6 +646,13 @@ static int probeActualPE(const char* path){
         FEXCore::Config::CONFIG_IS64BIT_MODE, "1");
 
     FEXCore::HostFeatures features{};
+    features.SupportsAVXInst = true;
+    features.ProcessFeatures.SupportsSVE128 = false;
+    features.ProcessFeatures.SupportsSVE256 = false;
+
+    printf("FEX AVX translation: %s\n",
+           features.SupportsAVX() ? "ENABLED" : "DISABLED");
+
 
     features.ProcessFeatures.HostType =
         FEXCore::HostFeatures::HostTypeEnum::Linux;
@@ -617,6 +762,14 @@ static int probeActualPE(const char* path){
 
     state.callret_sp = callretTop;
 
+    alien::CallRetBridge callret{
+        reinterpret_cast<uint64_t>(callretBase),
+        callretTop
+    };
+
+    uint64_t crtOuterCallret=0;
+
+
     printf("CALLRET stack initialized: %zu bytes\n",
            callretSize);
 
@@ -659,6 +812,8 @@ static int probeActualPE(const char* path){
 
             state.gs_cached=tebAddress;
             state.callret_sp=callretTop;
+            callret.pushSentinel(state.callret_sp);
+
 
             thread->CurrentFrame
                 ->SynchronousFaultData={};
@@ -675,7 +830,12 @@ static int probeActualPE(const char* path){
                 fflush(stdout);
 
                 if(setjmp(ExitPoint)==0){
-                    ctx->ExecuteThread(thread);
+                    
+alien::HostFault::setThread(thread, ctx.get());
+runtime.attachCpu(ctx.get(),thread);
+
+ctx->ExecuteThread(thread);
+
                 }
 
                 if(!SavedFrame){
@@ -741,7 +901,10 @@ static int probeActualPE(const char* path){
                     break;
                 }
 
-                frame.State.callret_sp=callretTop;
+
+                callret.consumeHleReturn(
+                    frame.State.callret_sp);
+
             }
 
             if(!completed){
@@ -756,6 +919,361 @@ static int probeActualPE(const char* path){
             printf("ACTUAL TLS CALLBACK COMPLETED: "
                    "0x%llx\n",
                 (unsigned long long)callback);
+        }
+
+
+
+        alien::CrtInitializers crt;
+
+        auto restoreCrtRegisters=[&](){
+
+            ctx->SetFlagsFromCompactedEFLAGS(
+                thread,crt.savedFlags);
+
+            ctx->SetXMMRegistersFromState(
+                thread,
+                crt.savedXmm.data(),
+                crt.savedYmm.data());
+
+            state.mxcsr=crt.savedMxcsr;
+        };
+
+        bool entryAttempted=false;
+        bool entryCompleted=false;
+
+        if(!executionFailed &&
+           completedCallbacks==staticTls.callbacks.size()){
+
+            entryAttempted=true;
+
+            const uint64_t entry=loader.entry();
+
+            if(!bridge.executableAddress(entry))
+                throw std::runtime_error(
+                    "Invalid PE entry address");
+
+            const uint64_t entryRsp=
+                ((stackTop-256)&~15ULL)-8;
+
+            memset(reinterpret_cast<void*>(entryRsp),
+                0,256);
+
+            memcpy(reinterpret_cast<void*>(entryRsp),
+                &returnTrap,8);
+
+            for(unsigned i=0;i<16;++i)
+                state.gregs[i]=0;
+
+            state.rip=entry;
+            state.gregs[4]=entryRsp;
+            state.gs_cached=tebAddress;
+            state.callret_sp=callretTop;
+            callret.pushSentinel(state.callret_sp);
+
+
+            ctx->SetFlagsFromCompactedEFLAGS(
+                thread,0x202);
+
+            std::array<__uint128_t,16> zeroXmm{};
+            std::array<__uint128_t,16> zeroYmm{};
+
+            ctx->SetXMMRegistersFromState(
+                thread,zeroXmm.data(),zeroYmm.data());
+
+            state.mxcsr=0x1F80;
+
+            thread->CurrentFrame
+                ->SynchronousFaultData={};
+
+            UnexpectedSyscall=false;
+
+            const uint64_t initialHleCalls=
+                bridge.calls;
+
+            printf("\n=== ACTUAL PE ENTRY EXECUTION ===\n");
+
+            printf("Entry RIP: 0x%llx\n",
+                (unsigned long long)entry);
+
+            printf("Initial RSP: 0x%llx\n",
+                (unsigned long long)entryRsp);
+
+            for(unsigned iteration=0;
+                iteration<100000;++iteration){
+
+                SavedFrame=nullptr;
+
+                fflush(stdout);
+                fflush(stderr);
+
+                if(setjmp(ExitPoint)==0){
+                    
+alien::HostFault::setThread(thread, ctx.get());
+runtime.attachCpu(ctx.get(),thread);
+
+ctx->ExecuteThread(thread);
+
+                }
+
+                if(!SavedFrame){
+                    puts("FEX returned without guest frame");
+                    break;
+                }
+
+                auto& frame=*SavedFrame;
+
+                if(UnexpectedSyscall){
+
+                    printf("UNEXPECTED SYSCALL: "
+                           "RIP=0x%llx\n",
+                        (unsigned long long)
+                        frame.State.rip);
+
+                    break;
+                }
+
+                if(frame.SynchronousFaultData.Signal
+                    !=FEXCore::Core::FAULT_SIGTRAP){
+
+                    printf("GUEST EXCEPTION: "
+                           "signal=%u RIP=0x%llx\n",
+                        unsigned(frame.SynchronousFaultData
+                            .Signal),
+                        (unsigned long long)
+                        frame.State.rip);
+
+                    break;
+                }
+
+
+                
+if(moduleExecutor.active() &&
+           frame.State.rip==returnTrap+1){
+
+            try {
+                if(!moduleExecutor.finish(
+                    frame,*ctx,thread))
+                    break;
+
+                if(!moduleExecutor.complete()){
+                    if(!moduleExecutor.advance(
+                        frame,bridge,*ctx,thread,
+                        callret,returnTrap))
+                        break;
+                }else{
+                    puts("[DLL INIT COMPLETE]");
+                }
+            }catch(const std::exception& e){
+                fprintf(stderr,
+                    "DLL INIT BLOCKER: %s\\n",
+                    e.what());
+                break;
+            }
+
+            continue;
+        }
+
+        if(guestCallback.active &&
+   frame.State.rip == returnTrap+1) {
+
+    guestCallback.finish(frame,*ctx,thread);
+    callbackScheduler.complete(
+        guestCallback.returnValue);
+
+    puts("[CALLBACK] Guest execution completed");
+    continue;
+}
+
+if(crt.active &&
+                   frame.State.rip==returnTrap+1){
+
+                    if(frame.State.gregs[4]!=
+                       crt.callbackRsp+8){
+
+                        puts("CRT CALLBACK STACK MISMATCH");
+                        break;
+                    }
+
+                    const uint32_t result=
+                        static_cast<uint32_t>(
+                            frame.State.gregs[0]);
+
+                    ++crt.completed;
+
+                    printf("[CRT] Callback returned 0x%x\n",
+                        result);
+
+                    if((crt.checked && result!=0) ||
+                       crt.next==crt.functions.size()){
+
+                        crt.finish(frame,
+                            crt.checked?result:0);
+
+                        restoreCrtRegisters();
+
+                        ++bridge.calls;
+
+                    }else{
+
+                        restoreCrtRegisters();
+
+                        for(unsigned i=0;i<16;++i)
+                            state.gregs[i]=crt.savedGprs[i];
+
+                        crt.schedule(
+                            frame,bridge,returnTrap);
+                    }
+
+
+                    state.callret_sp=crtOuterCallret;
+
+                    if(crt.active)
+                        callret.pushSentinel(
+                            state.callret_sp);
+
+                    continue;
+
+                }
+
+                if(frame.State.rip==returnTrap+1){
+
+                    entryCompleted=
+                        frame.State.gregs[4]==entryRsp+8;
+
+                    puts(entryCompleted ?
+                        "PE ENTRY RETURNED" :
+                        "PE ENTRY STACK MISMATCH");
+
+                    break;
+                }
+
+
+                try {
+
+                    const auto hit=bridge.registry.find(
+                        frame.State.rip-1);
+
+                    if(hit!=bridge.registry.end()){
+
+                        const auto& name=hit->second.name;
+
+                        const bool checked=
+                            name.ends_with("!_initterm_e");
+
+                        const bool unchecked=
+                            name.ends_with("!_initterm");
+
+                        if(checked || unchecked){
+
+
+                            callret.consumeHleReturn(
+                                state.callret_sp);
+
+                            crtOuterCallret=
+                                state.callret_sp;
+
+                            crt.prepare(
+                                frame,loader,bridge,checked);
+
+                            crt.savedFlags=
+                                ctx->ReconstructCompactedEFLAGS(
+                                    thread,false,nullptr,0);
+
+                            ctx->ReconstructXMMRegisters(
+                                thread,
+                                crt.savedXmm.data(),
+                                crt.savedYmm.data());
+
+                            if(!crt.schedule(
+                                    frame,bridge,returnTrap)){
+
+                                crt.finish(frame,0);
+                                restoreCrtRegisters();
+                                ++bridge.calls;
+                            }
+
+
+                            state.callret_sp=
+                                crtOuterCallret;
+
+                            if(crt.active)
+                                callret.pushSentinel(
+                                    state.callret_sp);
+
+                            continue;
+                        }
+                    }
+
+                    if(!bridge.dispatch(frame)){
+
+
+                        printf("UNHANDLED ENTRY TRAP: "
+                               "RIP=0x%llx\n",
+                            (unsigned long long)
+                            frame.State.rip);
+
+                        break;
+                    }
+
+                }catch(const std::exception& e){
+
+                    fprintf(stderr,
+                        "ENTRY IMPORT BLOCKER: %s\n",
+                        e.what());
+
+                    break;
+                }
+
+
+                callret.consumeHleReturn(
+                    frame.State.callret_sp);
+    if(!crt.active &&
+           !guestCallback.active &&
+           !moduleExecutor.active()){
+        try {
+            threadpool.pollTimers();
+
+            callbackScheduler.schedule(
+                guestCallback,
+                frame,bridge,*ctx,thread,
+                callret,returnTrap);
+        } catch(const std::exception& e){
+            fprintf(stderr,
+                "CALLBACK BLOCKER: %s\n",
+                e.what());
+            break;
+        }
+    }
+
+
+            }
+
+            printf("\n=== PE ENTRY EXECUTION REPORT ===\n");
+
+            printf("Entry HLE calls: %llu\n",
+                (unsigned long long)
+                (bridge.calls-initialHleCalls));
+
+            printf("Final RIP: 0x%llx\n",
+                (unsigned long long)state.rip);
+
+            static const char* regNames[]={
+                "RAX","RCX","RDX","RBX",
+                "RSP","RBP","RSI","RDI",
+                "R8","R9","R10","R11",
+                "R12","R13","R14","R15"
+            };
+
+            for(unsigned i=0;i<16;++i){
+
+                printf("%s=0x%016llx\n",
+                    regNames[i],
+                    (unsigned long long)state.gregs[i]);
+            }
+
+            puts(entryCompleted ?
+                "PE ENTRY EXECUTION COMPLETED" :
+                "PE ENTRY EXECUTION STOPPED");
         }
 
         printf("\n=== ACTUAL FEX EXECUTION REPORT ===\n");
@@ -773,7 +1291,12 @@ static int probeActualPE(const char* path){
         printf("Final guest RAX: 0x%llx\n",
             (unsigned long long)state.gregs[0]);
 
-        ctx->DestroyThread(thread);
+        
+alien::HostFault::setThread(nullptr);
+runtime.attachCpu(nullptr,nullptr);
+
+ctx->DestroyThread(thread);
+
 
         munmap(callretMapping,callretMappingSize);
 
@@ -796,7 +1319,16 @@ static int probeActualPE(const char* path){
         puts("ACTUAL STATIC TLS CLEANUP PASSED");
 
 
-        puts("PE entry-point execution: NOT ATTEMPTED");
+
+        printf("PE entry-point execution: %s\n",
+            !entryAttempted ? "NOT ATTEMPTED" :
+            entryCompleted ? "RETURNED" : "STOPPED");
+
+        if(entryAttempted && !entryCompleted){
+            ExecutableRanges.clear();
+            return 3;
+        }
+
 
         if(executionFailed){
             ExecutableRanges.clear();
@@ -1696,6 +2228,13 @@ int main(int argc,char** argv) {
         FEXCore::Config::CONFIG_IS64BIT_MODE, "1");
 
     FEXCore::HostFeatures features{};
+    features.SupportsAVXInst = true;
+    features.ProcessFeatures.SupportsSVE128 = false;
+    features.ProcessFeatures.SupportsSVE256 = false;
+
+    printf("FEX AVX translation: %s\n",
+           features.SupportsAVX() ? "ENABLED" : "DISABLED");
+
 
     features.ProcessFeatures.HostType =
         FEXCore::HostFeatures::HostTypeEnum::Linux;
@@ -2058,7 +2597,12 @@ int main(int argc,char** argv) {
             SavedFrame=nullptr;
 
             if(setjmp(ExitPoint)==0){
-                ctx->ExecuteThread(thread);
+                
+alien::HostFault::setThread(thread, ctx.get());
+runtime.attachCpu(ctx.get(),thread);
+
+ctx->ExecuteThread(thread);
+
             }
 
             if(!SavedFrame || UnexpectedSyscall)
@@ -2147,7 +2691,12 @@ int main(int argc,char** argv) {
     fflush(stdout);
 
     if (setjmp(ExitPoint) == 0) {
-        ctx->ExecuteThread(thread);
+        
+alien::HostFault::setThread(thread, ctx.get());
+runtime.attachCpu(ctx.get(),thread);
+
+ctx->ExecuteThread(thread);
+
     }
 
     const uint64_t expectedRax =
@@ -2202,7 +2751,12 @@ int main(int argc,char** argv) {
         SavedFrame = nullptr;
 
         if (setjmp(ExitPoint) == 0) {
-            ctx->ExecuteThread(thread);
+            
+alien::HostFault::setThread(thread, ctx.get());
+runtime.attachCpu(ctx.get(),thread);
+
+ctx->ExecuteThread(thread);
+
         }
     }
 
@@ -2408,7 +2962,12 @@ int main(int argc,char** argv) {
         "NATIVE TLS EXPANSION CLEANUP PASSED":
         "NATIVE TLS EXPANSION CLEANUP FAILED");
 
-    ctx->DestroyThread(thread);
+    
+alien::HostFault::setThread(nullptr);
+runtime.attachCpu(nullptr,nullptr);
+
+ctx->DestroyThread(thread);
+
 
     const bool staticCleanup=
         staticTls.cleanup(runtime.memory,tebAddress);

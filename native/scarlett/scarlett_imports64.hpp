@@ -30,7 +30,7 @@ class ScarlettImports64 {
     mutable GuestFiles guestFiles;
 public:
     static constexpr uint64_t StubBase = 0x600000000000ull;
-    static constexpr uint64_t StubSize = 8192;
+    static constexpr uint64_t StubSize = 16384;
 
     static constexpr uint64_t LegacyCrtBase =
         0x740000000000ULL;
@@ -148,6 +148,93 @@ public:
         if(symbol.empty()) return 0;
 
         uint64_t address = 0;
+
+        if(dll=="api-ms-win-crt-stdio-l1-1-0.dll"){
+            if(symbol=="fgetwc")
+                address=StubBase+0x2140;
+            if(symbol=="fputwc")
+                address=StubBase+0x2150;
+            if(symbol=="ungetc")
+                address=StubBase+0x2160;
+            if(symbol=="ungetwc")
+                address=StubBase+0x2170;
+            if(symbol=="feof")
+                address=StubBase+0x2180;
+        }
+
+        if(dll=="api-ms-win-crt-convert-l1-1-0.dll"
+           && symbol=="btowc")
+            address=StubBase+0x2190;
+
+
+        if(dll=="api-ms-win-crt-stdio-l1-1-0.dll"){
+            if(symbol=="_wopen")
+                address=StubBase+0x20e0;
+            if(symbol=="fputs")
+                address=StubBase+0x20f0;
+        }
+
+        if(dll=="api-ms-win-crt-filesystem-l1-1-0.dll"){
+            if(symbol=="_wremove")
+                address=StubBase+0x2100;
+            if(symbol=="_wrename")
+                address=StubBase+0x2110;
+        }
+
+        if(dll=="kernel32.dll"){
+            if(symbol=="CreateFileA")
+                address=StubBase+0x2120;
+            if(symbol=="SetFilePointer")
+                address=StubBase+0x2130;
+        }
+
+
+        if(dll=="api-ms-win-crt-string-l1-1-0.dll"){
+            if(symbol=="_wcsdup")
+                address=StubBase+0x20b0;
+            if(symbol=="wcstok_s")
+                address=StubBase+0x20c0;
+        }
+
+        if(dll=="api-ms-win-crt-convert-l1-1-0.dll"
+           && symbol=="_wtoi")
+            address=StubBase+0x20d0;
+
+
+        if(dll=="kernel32.dll"){
+            if(symbol=="RtlVirtualUnwind")
+                address=StubBase+0x1e50;
+            if(symbol=="TerminateProcess")
+                address=StubBase+0x1e40;
+        }
+
+
+        if(dll=="api-ms-win-crt-stdio-l1-1-0.dll"){
+            if(symbol=="_open") address=StubBase+0x2030;
+            if(symbol=="_close") address=StubBase+0x2040;
+            if(symbol=="_read") address=StubBase+0x2050;
+            if(symbol=="_write") address=StubBase+0x2060;
+            if(symbol=="_lseeki64") address=StubBase+0x2070;
+            if(symbol=="_ftelli64") address=StubBase+0x2080;
+            if(symbol=="ferror") address=StubBase+0x2090;
+        }
+
+        if(dll=="api-ms-win-crt-string-l1-1-0.dll"
+           && symbol=="wcscpy_s")
+            address=StubBase+0x20a0;
+
+
+        if(dll=="api-ms-win-crt-math-l1-1-0.dll"){
+            if(symbol=="frexp")
+                address=StubBase+0x2000;
+            if(symbol=="ldexp")
+                address=StubBase+0x2010;
+        }
+
+        if(dll=="api-ms-win-crt-utility-l1-1-0.dll"
+           && symbol=="rand_s")
+            address=StubBase+0x2020;
+
         if(dll=="api-ms-win-core-interlocked-l1-1-0.dll") {
             if(symbol=="InterlockedPushEntrySList") address=StubBase+0x1e00;
             if(symbol=="InterlockedFlushSList") address=StubBase+0x1e10;
@@ -224,6 +311,21 @@ public:
         if(dll=="api-ms-win-crt-runtime-l1-1-0.dll" && symbol=="_initialize_onexit_table") address=StubBase+0x500;
         if(dll=="api-ms-win-crt-runtime-l1-1-0.dll" && symbol=="_crt_atexit") address=StubBase+0x510;
         if(dll=="api-ms-win-crt-runtime-l1-1-0.dll" && symbol=="_cexit") address=StubBase+0x520;
+        if(dll=="api-ms-win-crt-convert-l1-1-0.dll" && symbol=="wcstombs") address=StubBase+0x21a0;
+        if(dll=="api-ms-win-crt-convert-l1-1-0.dll" && symbol=="wcstoull") address=StubBase+0x21b0;
+        if(dll=="api-ms-win-crt-locale-l1-1-0.dll" && symbol=="___lc_codepage_func") address=StubBase+0x21c0;
+        if(dll=="api-ms-win-crt-locale-l1-1-0.dll" && symbol=="___lc_collate_cp_func") address=StubBase+0x21d0;
+        if(dll=="api-ms-win-crt-locale-l1-1-0.dll" && symbol=="___mb_cur_max_func") address=StubBase+0x21e0;
+        if(dll=="api-ms-win-crt-locale-l1-1-0.dll" && symbol=="___lc_locale_name_func") address=StubBase+0x21f0;
+        if(dll=="api-ms-win-crt-locale-l1-1-0.dll" && symbol=="__pctype_func") address=StubBase+0x2200;
+        if(dll=="api-ms-win-crt-locale-l1-1-0.dll" && symbol=="setlocale") address=StubBase+0x2210;
+        if(dll=="api-ms-win-crt-locale-l1-1-0.dll" && symbol=="localeconv") address=StubBase+0x2220;
+        if(dll=="api-ms-win-crt-locale-l1-1-0.dll" && symbol=="_lock_locales") address=StubBase+0x2230;
+        if(dll=="api-ms-win-crt-locale-l1-1-0.dll" && symbol=="_unlock_locales") address=StubBase+0x2240;
+        if(dll=="api-ms-win-core-file-l1-1-0.dll" && symbol=="GetFileAttributesExW") address=StubBase+0x2250;
+        if(dll=="api-ms-win-core-file-l1-1-0.dll" && symbol=="GetFileInformationByHandle") address=StubBase+0x2260;
+        if(dll=="api-ms-win-crt-filesystem-l1-1-0.dll" && symbol=="_lock_file") address=StubBase+0x2270;
+        if(dll=="api-ms-win-crt-filesystem-l1-1-0.dll" && symbol=="_unlock_file") address=StubBase+0x2280;
         if(dll=="api-ms-win-crt-locale-l1-1-0.dll" && symbol=="_configthreadlocale") address=StubBase+0x530;
         if(dll=="api-ms-win-core-synch-l1-1-0.dll" && symbol=="InitializeCriticalSectionAndSpinCount") address=StubBase+0x540;
         if(dll=="api-ms-win-core-synch-l1-1-0.dll" && symbol=="InitializeCriticalSection") address=StubBase+0x550;
@@ -773,7 +875,8 @@ public:
         uint64_t address,
         GuestMemory64& memory,
         uint64_t rcx,
-        uint64_t& rax, uint64_t rdx=0, uint64_t r8=0, uint64_t r9=0, uint64_t arg5=UINT64_MAX, uint64_t arg6=UINT64_MAX, std::array<uint8_t,16>* fp=nullptr,uint64_t arg7=0,uint64_t arg8=UINT64_MAX) const {
+        uint64_t& rax, uint64_t rdx=0, uint64_t r8=0, uint64_t r9=0, uint64_t arg5=UINT64_MAX, uint64_t arg6=UINT64_MAX, std::array<uint8_t,16>* fp=nullptr,uint64_t arg7=0,uint64_t arg8=UINT64_MAX,
+        const std::array<uint8_t,16>* fp1=nullptr) const {
 
         const auto it = imports.find(address);
         if (it == imports.end())
@@ -822,6 +925,215 @@ public:
                 arg5,arg6,rax);
 
         using F=GuestMemory64::Fault;
+
+
+        if(n=="frexp"){
+            if(!fp || !rdx)return false;
+
+            double x=0;
+            int exponent=0;
+
+            std::memcpy(&x,fp->data(),8);
+
+            const double result=
+                std::frexp(x,&exponent);
+
+            const uint32_t value=
+                static_cast<uint32_t>(exponent);
+
+            std::array<uint8_t,4> bytes{};
+
+            for(unsigned i=0;i<4;++i)
+                bytes[i]=uint8_t(value>>(i*8));
+
+            if(memory.write(rdx,bytes)!=F::none)
+                return false;
+
+            std::memcpy(fp->data(),&result,8);
+            return true;
+        }
+
+        if(n=="ldexp"){
+            if(!fp)return false;
+
+            double x=0;
+            std::memcpy(&x,fp->data(),8);
+
+            const uint32_t bits=uint32_t(rdx);
+            int32_t exponent=0;
+            std::memcpy(&exponent,&bits,4);
+
+            const double result=
+                std::ldexp(x,exponent);
+
+            std::memcpy(fp->data(),&result,8);
+            return true;
+        }
+
+        if(n=="rand_s"){
+            if(!rcx){
+                rax=22; // EINVAL
+                return true;
+            }
+
+            std::array<uint8_t,4> bytes{};
+
+            if(memory.write(rcx,bytes)!=F::none)
+                return false;
+
+            int fd=::open("/dev/urandom",
+                          O_RDONLY|O_CLOEXEC);
+
+            if(fd<0){
+                rax=12; // ENOMEM
+                return true;
+            }
+
+            size_t done=0;
+
+            while(done<bytes.size()){
+                auto count=::read(
+                    fd,bytes.data()+done,
+                    bytes.size()-done);
+
+                if(count<0 && errno==EINTR)
+                    continue;
+
+                if(count<=0){
+                    ::close(fd);
+                    rax=12;
+                    return true;
+                }
+
+                done+=size_t(count);
+            }
+
+            ::close(fd);
+
+            if(memory.write(rcx,bytes)!=F::none)
+                return false;
+
+            rax=0;
+            return true;
+        }
+
+
+        if(address>=StubBase+0x2030 &&
+           address<=StubBase+0x2070)
+            return guestFiles.descriptorCall(
+                n,memory,rcx,rdx,r8,
+                rax,CrtBase+24);
+
+        if(n=="_ftelli64" || n=="ferror")
+            return guestFiles.call(
+                n,memory,rcx,rdx,r8,r9,
+                rax,CrtBase+24);
+
+
+        if(n=="_wopen")
+            return guestFiles.descriptorCall(
+                n,memory,rcx,rdx,r8,
+                rax,CrtBase+24);
+
+        if(n=="fputs" || n=="_wremove" ||
+           n=="_wrename")
+            return guestFiles.call(
+                n,memory,rcx,rdx,r8,r9,
+                rax,CrtBase+24);
+
+        if(n=="CreateFileA" || n=="SetFilePointer")
+            return guestFiles.winCall(
+                n,memory,rcx,rdx,r8,r9,
+                arg5,arg6,arg7,rax,lastError);
+
+
+        if(n=="fgetwc" || n=="fputwc" ||
+           n=="ungetc" || n=="ungetwc" ||
+           n=="feof")
+            return guestFiles.call(
+                n,memory,rcx,rdx,r8,r9,
+                rax,CrtBase+24);
+
+        if(n=="btowc"){
+            // C-locale single-byte conversion.
+            const uint32_t value=uint32_t(rcx);
+
+            rax=value<=127?value:0xffff;
+            return true;
+        }
+
+        // Windows x64 CRT scalar mathematics.
+        if(address>=StubBase+0x910 &&
+           address<StubBase+0xb20) {
+
+            if(!fp)return false;
+
+            float f=0,g=0;
+            double x=0,y=0;
+
+            std::memcpy(&f,fp->data(),4);
+            std::memcpy(&x,fp->data(),8);
+
+            if(fp1){
+                std::memcpy(&g,fp1->data(),4);
+                std::memcpy(&y,fp1->data(),8);
+            }
+
+            auto retf=[&](float value){
+                std::memcpy(fp->data(),&value,4);
+                return true;
+            };
+
+            auto retd=[&](double value){
+                std::memcpy(fp->data(),&value,8);
+                return true;
+            };
+
+            // Single-argument double functions.
+            if(n=="acos")return retd(std::acos(x));
+            if(n=="asin")return retd(std::asin(x));
+            if(n=="atan")return retd(std::atan(x));
+            if(n=="cos")return retd(std::cos(x));
+            if(n=="exp")return retd(std::exp(x));
+            if(n=="exp2")return retd(std::exp2(x));
+            if(n=="log")return retd(std::log(x));
+            if(n=="log2")return retd(std::log2(x));
+            if(n=="sin")return retd(std::sin(x));
+            if(n=="tan")return retd(std::tan(x));
+
+            // Single-argument float functions.
+            if(n=="acosf")return retf(std::acos(f));
+            if(n=="asinf")return retf(std::asin(f));
+            if(n=="atanf")return retf(std::atan(f));
+            if(n=="cbrtf")return retf(std::cbrt(f));
+            if(n=="ceilf")return retf(std::ceil(f));
+            if(n=="cosf")return retf(std::cos(f));
+            if(n=="erff")return retf(std::erf(f));
+            if(n=="exp2f")return retf(std::exp2(f));
+            if(n=="expf")return retf(std::exp(f));
+            if(n=="log10f")return retf(std::log10(f));
+            if(n=="log2f")return retf(std::log2(f));
+            if(n=="logf")return retf(std::log(f));
+            if(n=="sinf")return retf(std::sin(f));
+            if(n=="sinhf")return retf(std::sinh(f));
+            if(n=="tanf")return retf(std::tan(f));
+
+            // Two-argument functions require XMM1.
+            if(!fp1)return false;
+
+            if(n=="atan2")return retd(std::atan2(x,y));
+            if(n=="fmod")return retd(std::fmod(x,y));
+            if(n=="pow")return retd(std::pow(x,y));
+
+            if(n=="atan2f")return retf(std::atan2(f,g));
+            if(n=="fmodf")return retf(std::fmod(f,g));
+            if(n=="powf")return retf(std::pow(f,g));
+            if(n=="remainderf")return retf(std::remainder(f,g));
+            if(n=="nextafterf")return retf(std::nextafter(f,g));
+
+            return false;
+        }
+
         if(address>=StubBase+0x1c00 && address<StubBase+0x1cb0){
             if(!fp)return false;
             double x;std::memcpy(&x,fp->data(),8);double v=0;
@@ -1365,7 +1677,392 @@ public:
         if(n=="_initialize_onexit_table") {std::array<uint8_t,24>b{};if(!rcx){rax=UINT32_MAX;return true;}if(memory.write(rcx,b)!=F::none)return false;rax=0;return true;}
         auto setErrno=[&](uint32_t v){std::array<uint8_t,4>b{};for(unsigned j=0;j<4;++j)b[j]=uint8_t(v>>(8*j));return memory.write(CrtBase+24,b)==F::none;};
 
-        // V33: bounded guest-only virtual memory and string operations.
+        
+        
+        if(n=="setlocale"){
+            rax=0;
+
+            // Microsoft LC_ALL through LC_TIME.
+            if(uint32_t(rcx)>5)
+                return true;
+
+            if(rdx){
+                std::array<uint8_t,1> c{};
+
+                if(memory.read(rdx,c)!=F::none)
+                    return false;
+
+                if(c[0]=='C'){
+                    if(rdx==UINT64_MAX ||
+                       memory.read(rdx+1,c)!=F::none)
+                        return false;
+
+                    if(c[0]!=0)
+                        return true;
+                }else{
+                    // Other locales are unsupported.
+                    return true;
+                }
+            }
+
+            const std::array<uint8_t,2> name{'C',0};
+
+            if(memory.write(CrtBase+1600,name)
+                !=F::none)
+                return false;
+
+            rax=CrtBase+1600;
+            return true;
+        }
+
+        if(n=="localeconv"){
+            // Microsoft x64 lconv:
+            // 10 narrow pointers, 8 char fields,
+            // followed by 8 wide-string pointers.
+
+            constexpr uint64_t offset=1664;
+            const uint64_t base=CrtBase+offset;
+
+            const uint64_t empty=CrtBase+1856;
+            const uint64_t decimal=CrtBase+1864;
+            const uint64_t wideEmpty=CrtBase+1872;
+            const uint64_t wideDecimal=CrtBase+1880;
+
+            const std::array<uint8_t,2> dot{'.',0};
+            const std::array<uint8_t,4> wdot{
+                '.',0,0,0
+            };
+            const std::array<uint8_t,2> zero{};
+
+            if(memory.write(empty,zero)!=F::none ||
+               memory.write(decimal,dot)!=F::none ||
+               memory.write(wideEmpty,zero)!=F::none ||
+               memory.write(wideDecimal,wdot)!=F::none)
+                return false;
+
+            std::array<uint8_t,152> layout{};
+
+            for(unsigned i=0;i<10;++i){
+                uint64_t ptr=i==0?decimal:empty;
+
+                std::memcpy(
+                    layout.data()+i*8,&ptr,8);
+            }
+
+            for(unsigned i=80;i<88;++i)
+                layout[i]=127;
+
+            for(unsigned i=0;i<8;++i){
+                uint64_t ptr=
+                    i==0?wideDecimal:wideEmpty;
+
+                std::memcpy(
+                    layout.data()+88+i*8,&ptr,8);
+            }
+
+            if(memory.write(base,layout)!=F::none)
+                return false;
+
+            rax=base;
+            return true;
+        }
+
+
+        if(n=="_lock_locales"){
+            if(localeLockDepth==UINT32_MAX)
+                return false;
+
+            ++localeLockDepth;
+            return true;
+        }
+
+        if(n=="_unlock_locales"){
+            if(!localeLockDepth)
+                return false;
+
+            --localeLockDepth;
+            return true;
+        }
+
+        
+        if(n=="GetFileAttributesExW" ||
+           n=="GetFileInformationByHandle"){
+            return guestFiles.winCall(
+                n,memory,rcx,rdx,r8,r9,
+                arg5,arg6,arg7,rax,lastError);
+        }
+
+        if(n=="_lock_file" ||
+           n=="_unlock_file"){
+            return guestFiles.call(
+                n,memory,rcx,rdx,r8,r9,
+                rax,CrtBase+24);
+        }
+
+        // C-locale CRT services.
+        if(n=="___lc_codepage_func" ||
+           n=="___lc_collate_cp_func"){
+            rax=0;
+            return true;
+        }
+
+        if(n=="___mb_cur_max_func"){
+            rax=1;
+            return true;
+        }
+
+        if(n=="___lc_locale_name_func"){
+            // LC_ALL and five C-locale categories.
+            std::array<uint8_t,48> names{};
+
+            if(memory.write(CrtBase+512,names)
+                !=F::none)
+                return false;
+
+            rax=CrtBase+512;
+            return true;
+        }
+
+        if(n=="__pctype_func"){
+            // Microsoft CRT classification flags.
+            std::array<uint16_t,257> table{};
+
+            for(unsigned c=0;c<256;++c){
+                uint16_t flags=0;
+
+                if(c>=65 && c<=90)
+                    flags|=0x0101;
+
+                if(c>=97 && c<=122)
+                    flags|=0x0102;
+
+                if(c>=48 && c<=57)
+                    flags|=0x0004;
+
+                if(c==32 || (c>=9 && c<=13))
+                    flags|=0x0008;
+
+                if(c>=33 && c<=126 &&
+                   !(flags&0x0107))
+                    flags|=0x0010;
+
+                if(c<32 || c==127)
+                    flags|=0x0020;
+
+                if(c==32 || c==9)
+                    flags|=0x0040;
+
+                if((c>=48 && c<=57) ||
+                   (c>=65 && c<=70) ||
+                   (c>=97 && c<=102))
+                    flags|=0x0080;
+
+                table[c+1]=flags;
+            }
+
+            if(memory.write(
+                CrtBase+1024,
+                std::span<const uint8_t>(
+                    reinterpret_cast<const uint8_t*>(
+                        table.data()),
+                    sizeof(table)))!=F::none)
+                return false;
+
+            // table[-1] represents EOF.
+            rax=CrtBase+1026;
+            return true;
+        }
+
+        if(n=="wcstombs"){
+            constexpr uint64_t cap=1048576;
+
+            if(rcx && r8==0){
+                rax=0;
+                return true;
+            }
+
+            if(!rdx){
+                rax=UINT64_MAX;
+                return setErrno(22);
+            }
+
+            std::vector<uint8_t> output;
+
+            for(uint64_t i=0;i<cap;++i){
+                if(rcx && i==r8){
+                    rax=i;
+
+                    return memory.write(rcx,output)
+                        ==F::none;
+                }
+
+                if(rdx>UINT64_MAX-i*2)
+                    return false;
+
+                std::array<uint8_t,2> raw{};
+
+                if(memory.read(rdx+i*2,raw)
+                    !=F::none)
+                    return false;
+
+                uint16_t c=raw[0] |
+                    (uint16_t(raw[1])<<8);
+
+                if(c>127){
+                    rax=UINT64_MAX;
+
+                    // MSVC EILSEQ.
+                    return setErrno(42);
+                }
+
+                if(rcx)
+                    output.push_back(uint8_t(c));
+
+                if(!c){
+                    rax=i;
+
+                    return !rcx ||
+                        memory.write(rcx,output)
+                            ==F::none;
+                }
+            }
+
+            return false;
+        }
+
+        if(n=="wcstoull"){
+            constexpr uint64_t cap=1048576;
+
+            int base=int32_t(r8);
+
+            if(!rcx || (base!=0 &&
+                (base<2 || base>36))){
+                rax=0;
+
+                if(rdx && !put(rdx,rcx))
+                    return false;
+
+                return setErrno(22);
+            }
+
+            auto readChar=[&](
+                uint64_t index,uint16_t& c){
+
+                if(index>=cap ||
+                   rcx>UINT64_MAX-index*2)
+                    return false;
+
+                std::array<uint8_t,2> raw{};
+
+                if(memory.read(rcx+index*2,raw)
+                    !=F::none)
+                    return false;
+
+                c=raw[0] |
+                    (uint16_t(raw[1])<<8);
+
+                return true;
+            };
+
+            auto digit=[](uint16_t c)->int{
+                if(c>=48 && c<=57)
+                    return c-48;
+
+                if(c>=65 && c<=90)
+                    return c-65+10;
+
+                if(c>=97 && c<=122)
+                    return c-97+10;
+
+                return -1;
+            };
+
+            uint64_t i=0;
+            uint16_t c=0;
+
+            while(true){
+                if(!readChar(i,c))
+                    return false;
+
+                if(c!=32 && !(c>=9 && c<=13))
+                    break;
+
+                ++i;
+            }
+
+            bool negative=false;
+
+            if(c==43 || c==45){
+                negative=c==45;
+
+                if(!readChar(++i,c))
+                    return false;
+            }
+
+            if((base==0 || base==16) && c==48){
+                uint16_t next=0;
+
+                if(!readChar(i+1,next))
+                    return false;
+
+                if(next==120 || next==88){
+                    uint16_t after=0;
+
+                    if(!readChar(i+2,after))
+                        return false;
+
+                    int d=digit(after);
+
+                    if(d>=0 && d<16){
+                        base=16;
+                        i+=2;
+                        c=after;
+                    }
+                }
+            }
+
+            if(base==0)
+                base=c==48?8:10;
+
+            uint64_t value=0;
+            bool any=false;
+            bool overflow=false;
+
+            while(true){
+                int d=digit(c);
+
+                if(d<0 || d>=base)
+                    break;
+
+                any=true;
+
+                if(value>
+                    (UINT64_MAX-uint64_t(d))/
+                        uint64_t(base)){
+                    overflow=true;
+                }else if(!overflow){
+                    value=value*uint64_t(base)
+                        +uint64_t(d);
+                }
+
+                if(!readChar(++i,c))
+                    return false;
+            }
+
+            if(rdx &&
+               !put(rdx,any?rcx+i*2:rcx))
+                return false;
+
+            if(overflow){
+                rax=UINT64_MAX;
+                return setErrno(34);
+            }
+
+            rax=negative?uint64_t(0)-value:value;
+            return true;
+        }
+
+// V33: bounded guest-only virtual memory and string operations.
         if(n=="GetCommandLineA"){rax=CrtBase+128;return true;}
         if(n=="IsDebuggerPresent"){rax=0;return true;}
         if(n=="GetProcessId"){rax=rcx==UINT64_MAX?1000:0;if(!rax)lastError=6;return true;}
@@ -1777,8 +2474,8 @@ public:
 
             lastError=87;return true;
         }
-        if(n=="strstr"||n=="wcsrchr"||n=="strcpy_s"||n=="strcat_s"||n=="strncpy_s"||n=="wcscat_s"){
-            const bool wide=n=="wcsrchr"||n=="wcscat_s";
+        if(n=="strstr"||n=="wcsrchr"||n=="strcpy_s"||n=="strcat_s"||n=="strncpy_s"||n=="wcscat_s"||n=="wcscpy_s"){
+            const bool wide=n=="wcsrchr"||n=="wcscat_s"||n=="wcscpy_s";
             const uint64_t unit=wide?2:1, cap=1048576;
             auto readString=[&](uint64_t a,std::vector<uint16_t>& out,uint64_t limit){for(uint64_t j=0;j<limit;++j){std::array<uint8_t,2>b{};if(a>UINT64_MAX-j*unit||memory.read(a+j*unit,std::span<uint8_t>(b).first(unit))!=F::none)return false;uint16_t v=uint16_t(b[0])|(uint16_t(b[1])<<8);if(!v)return true;out.push_back(v);}return limit<cap;};
             std::vector<uint16_t>a,b;
@@ -1851,6 +2548,185 @@ public:
         // Current-process termination is intercepted by CPU dispatch, never host exit.
         if(n=="TerminateProcess"){if(rcx==UINT64_MAX)return false;lastError=6;rax=0;return true;}
         if(n=="InitializeSListHead") {std::array<uint8_t,16> b{};return rcx%16==0 && memory.write(rcx,b)==F::none;}
+
+        if(n=="_wcsdup" || n=="wcstok_s" ||
+           n=="_wtoi"){
+
+            constexpr uint64_t cap=1048576;
+
+            auto readWide=[&](uint64_t ptr,
+                              std::vector<uint16_t>& out){
+                if(!ptr)return false;
+
+                for(uint64_t i=0;i<cap;++i){
+                    std::array<uint8_t,2> b{};
+
+                    if(ptr>UINT64_MAX-i*2 ||
+                       memory.read(ptr+i*2,b)!=F::none)
+                        return false;
+
+                    uint16_t c=uint16_t(b[0]) |
+                               (uint16_t(b[1])<<8);
+
+                    if(!c)return true;
+                    out.push_back(c);
+                }
+
+                return false;
+            };
+
+            if(n=="_wcsdup"){
+                std::vector<uint16_t> str;
+
+                if(!readWide(rcx,str))
+                    return false;
+
+                str.push_back(0);
+
+                std::vector<uint8_t> bytes;
+                bytes.reserve(str.size()*2);
+
+                for(auto c:str){
+                    bytes.push_back(uint8_t(c));
+                    bytes.push_back(uint8_t(c>>8));
+                }
+
+                rax=allocate(memory,bytes.size());
+
+                if(!rax)return setErrno(12);
+
+                if(memory.write(rax,bytes)!=F::none){
+                    release(memory,rax);
+                    rax=0;
+                    return false;
+                }
+
+                return true;
+            }
+
+            if(n=="_wtoi"){
+                std::vector<uint16_t> str;
+
+                if(!readWide(rcx,str))
+                    return false;
+
+                size_t i=0;
+
+                while(i<str.size() &&
+                      (str[i]==32 ||
+                      (str[i]>=9 && str[i]<=13)))
+                    ++i;
+
+                bool neg=false;
+
+                if(i<str.size() &&
+                   (str[i]=='+' || str[i]=='-')){
+                    neg=str[i]=='-';
+                    ++i;
+                }
+
+                const uint64_t limit=
+                    uint64_t(INT32_MAX)+unsigned(neg);
+
+                uint64_t value=0;
+
+                while(i<str.size() &&
+                      str[i]>='0' && str[i]<='9'){
+
+                    unsigned digit=str[i++]-'0';
+
+                    if(value>(limit-digit)/10){
+                        rax=neg?0x80000000u:
+                                0x7fffffffu;
+                        return setErrno(34);
+                    }
+
+                    value=value*10+digit;
+                }
+
+                rax=neg?uint32_t(0-value):
+                        uint32_t(value);
+
+                return true;
+            }
+
+            if(n=="wcstok_s"){
+                rax=0;
+
+                if(!rdx || !r8)
+                    return setErrno(22);
+
+                uint64_t start=rcx;
+
+                if(!start){
+                    std::array<uint8_t,8> b{};
+
+                    if(memory.read(r8,b)!=F::none)
+                        return false;
+
+                    std::memcpy(&start,b.data(),8);
+                }
+
+                if(!start)return setErrno(22);
+
+                std::vector<uint16_t> str,delim;
+
+                if(!readWide(start,str) ||
+                   !readWide(rdx,delim))
+                    return false;
+
+                auto separator=[&](uint16_t c){
+                    return std::find(
+                        delim.begin(),delim.end(),c
+                    )!=delim.end();
+                };
+
+                size_t i=0;
+
+                while(i<str.size() &&
+                      separator(str[i]))
+                    ++i;
+
+                const size_t begin=i;
+
+                while(i<str.size() &&
+                      !separator(str[i]))
+                    ++i;
+
+                if(start>UINT64_MAX-i*2)
+                    return false;
+
+                uint64_t next=start+i*2;
+
+                if(memory.check(r8,8,
+                   GuestMemory64::Write)!=F::none)
+                    return false;
+
+                if(i<str.size()){
+                    if(next>UINT64_MAX-2)
+                        return false;
+
+                    std::array<uint8_t,2> zero{};
+
+                    if(memory.write(next,zero)!=F::none)
+                        return false;
+
+                    next+=2;
+                }
+
+                std::array<uint8_t,8> context{};
+                std::memcpy(context.data(),&next,8);
+
+                if(memory.write(r8,context)!=F::none)
+                    return false;
+
+                if(begin<str.size())
+                    rax=start+begin*2;
+
+                return true;
+            }
+        }
+
         if(n=="malloc" || n=="calloc" || n=="realloc" || n=="free") {
             if(n=="free") {if(virtualBlocks.contains(rcx))return false;if(!rcx)return true;return release(memory,rcx);}
             uint64_t size=rcx;
@@ -1962,6 +2838,7 @@ private:
     mutable std::unordered_map<uint64_t,std::pair<uint32_t,uint32_t>> semaphores;
     mutable uint64_t nextEvent=0x760000000000ull;
     mutable uint32_t randomState=1;
+    mutable uint32_t localeLockDepth=0;
     mutable uint32_t localeMode=2; // single guest thread, global locale by default
     mutable uint32_t appType=0,fileMode=0x4000,newMode=0;
     mutable uint32_t lastError=0;

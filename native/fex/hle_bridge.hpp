@@ -91,7 +91,24 @@ public:
         }
 
 
-        state.gregs[0] = it->second.handler(frame);
+        
+std::printf(
+    "[HLE ENTER] %s\n"
+    "  Thunk=0x%llx Return=0x%llx\n"
+    "  RCX=0x%llx RDX=0x%llx\n"
+    "  R8=0x%llx R9=0x%llx\n",
+    it->second.name.c_str(),
+    (unsigned long long)(state.rip-1),
+    (unsigned long long)ret,
+    (unsigned long long)state.gregs[1],
+    (unsigned long long)state.gregs[2],
+    (unsigned long long)state.gregs[8],
+    (unsigned long long)state.gregs[9]);
+
+std::fflush(stdout);
+
+state.gregs[0] = it->second.handler(frame);
+
         state.gregs[4] = rsp + 8;
         state.rip = ret;
 

@@ -149,7 +149,7 @@ public:
                 executable_entry = true;
         }
 
-        if (!executable_entry)
+        if (pe.entry_rva && !executable_entry)
             fail("Entry is not in executable section");
 
         if (!memory_.reserve(target, rounded))
@@ -210,12 +210,52 @@ public:
             page_size_ = page;
             image_size_ = pe.image_size;
             base_ = target;
-            entry_ = target + pe.entry_rva;
+            entry_ = pe.entry_rva ? target + pe.entry_rva : 0;
 
         } catch (...) {
             memory_.release(target);
             throw;
         }
+    }
+
+    bool patchImport(uint32_t rva, uint64_t address) {
+        if (!base_ || !address || !page_size_)
+            return false;
+
+        if (rva >= image_size_ ||
+            image_size_ - rva < sizeof(address))
+            return false;
+
+        if (rva % alignof(uint64_t))
+            return false;
+
+        const size_t index = rva / page_size_;
+
+        if (index >= permissions_.size())
+            return false;
+
+        const uint8_t original = permissions_[index];
+
+        if (!(original & Memory::Read))
+            return false;
+
+        const uint64_t pageAddress =
+            base_ + index * page_size_;
+
+        if (!memory_.protect(
+                pageAddress, page_size_,
+                original | Memory::Write))
+            return false;
+
+        std::memcpy(
+            reinterpret_cast<void*>(base_ + rva),
+            &address, sizeof(address));
+
+        if (!memory_.protect(
+                pageAddress, page_size_, original))
+            fail("IAT permission restoration failed");
+
+        return true;
     }
 
     bool allowed(

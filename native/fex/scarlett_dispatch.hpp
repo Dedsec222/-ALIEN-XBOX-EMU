@@ -5,6 +5,8 @@
 #include <stdexcept>
 #include <cstdint>
 #include <array>
+#include <cstring>
+#include <FEXCore/Core/Context.h>
 
 namespace alien {
 
@@ -14,6 +16,17 @@ public:
     genesis::ScarlettImports64 imports;
 
     uint64_t calls = 0;
+
+    FEXCore::Context::Context* fpContext = nullptr;
+    FEXCore::Core::InternalThreadState* fpThread = nullptr;
+
+    void attachCpu(
+        FEXCore::Context::Context* context,
+        FEXCore::Core::InternalThreadState* thread) {
+        fpContext = context;
+        fpThread = thread;
+    }
+
     uint64_t stackBase = 0;
     uint64_t stackSize = 0;
 
@@ -98,6 +111,24 @@ public:
             throw std::runtime_error(
                 "TEB LastError read failed");
 
+
+        std::array<__uint128_t,16> xmm{};
+        std::array<__uint128_t,16> ymm{};
+        std::array<uint8_t,16> fp{};
+        std::array<uint8_t,16> originalFp{};
+        std::array<uint8_t,16> fp1{};
+
+
+        if(fpContext && fpThread) {
+            fpContext->ReconstructXMMRegisters(
+                fpThread,xmm.data(),ymm.data());
+
+            std::memcpy(fp.data(),&xmm[0],16);
+            originalFp = fp;
+            std::memcpy(fp1.data(),&xmm[1],16);
+
+        }
+
         if (!imports.dispatch(
                 address,
                 memory,
@@ -108,9 +139,10 @@ public:
                 s.gregs[9],
                 arg5,
                 arg6,
-                nullptr,
+                fpContext && fpThread ? &fp : nullptr,
                 arg7,
-                arg8)) {
+                arg8,
+                fpContext && fpThread ? &fp1 : nullptr)) {
 
             throw std::runtime_error(
                 "Scarlett import dispatch failed");
@@ -120,6 +152,14 @@ public:
         if(!imports.syncLastErrorToTeb(memory))
             throw std::runtime_error(
                 "TEB LastError write failed");
+
+
+        if(fpContext && fpThread && fp != originalFp) {
+            std::memcpy(&xmm[0],fp.data(),16);
+
+            fpContext->SetXMMRegistersFromState(
+                fpThread,xmm.data(),ymm.data());
+        }
 
         ++calls;
         return result;

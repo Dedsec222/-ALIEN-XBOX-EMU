@@ -76,6 +76,15 @@ public:
         std::optional<uint64_t>(const PeImport&)
     >;
 
+    uint16_t coff_characteristics{};
+    uint32_t export_rva{};
+    uint32_t export_size{};
+
+
+    bool isDll() const noexcept {
+        return (coff_characteristics & 0x2000u) != 0;
+    }
+
     uint64_t image_base{};
     uint32_t entry_rva{};
     uint32_t image_size{};
@@ -114,6 +123,9 @@ public:
         const auto optional_size =
             read<uint16_t>(file, coff + 16);
 
+        pe.coff_characteristics =
+            read<uint16_t>(file, coff + 18);
+
         const uint64_t opt = coff + 20;
 
         requireRange(file, opt, optional_size);
@@ -123,6 +135,20 @@ public:
 
         if (read<uint16_t>(file, opt) != 0x20B)
             fail("Expected PE32+ optional header");
+
+        const auto exportDirectoryCount =
+            read<uint32_t>(file, opt + 108);
+
+        if (exportDirectoryCount >= 1) {
+            if (optional_size < 120)
+                fail("Truncated export directory");
+
+            pe.export_rva =
+                read<uint32_t>(file, opt + 112);
+
+            pe.export_size =
+                read<uint32_t>(file, opt + 116);
+        }
 
         pe.entry_rva =
             read<uint32_t>(file, opt + 16);
@@ -139,6 +165,15 @@ public:
         if (!pe.image_size ||
             pe.image_size > maximum_image_size)
             fail("Invalid image size");
+
+        if (pe.export_rva || pe.export_size) {
+            if (!pe.export_rva ||
+                pe.export_size < 40 ||
+                pe.export_rva >= pe.image_size ||
+                pe.export_size >
+                    pe.image_size - pe.export_rva)
+                fail("Invalid export directory");
+        }
 
         if (pe.header_size > pe.image_size)
             fail("Headers exceed image size");
