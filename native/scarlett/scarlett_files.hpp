@@ -4,6 +4,7 @@
 #include <string_view>
 #include <vector>
 #include <cstring>
+#include <set>
 
 namespace genesis {
 // Per-process binary scratch files. Guest paths never reach the host filesystem.
@@ -24,9 +25,194 @@ class GuestFiles {
     std::unordered_map<std::string,std::vector<uint8_t>> files;
     std::unordered_map<uint64_t,Stream> streams;
     size_t used=0;
+
+    std::set<std::string> directories{
+        "c:\\", "c:\\temp"
+    };
+
+    std::string cwd="c:\\";
+
+    static std::string parent(
+        const std::string& path){
+
+        const auto pos=path.rfind('\\');
+
+        if(pos==std::string::npos)
+            return {};
+
+        if(pos==2)
+            return path.substr(0,3);
+
+        return path.substr(0,pos);
+    }
+
+    bool normalize(std::string& path) const {
+        if(path.empty() || path.size()>255)
+            return false;
+
+        for(auto& c:path){
+            if(c=='/')c='\\';
+            if(c>='A' && c<='Z')
+                c=char(c+32);
+        }
+
+        if(path.size()>=2 && path[1]==':'){
+            if(path[0]!='c' ||
+               path.size()<3 ||
+               path[2]!='\\')
+                return false;
+        }else if(path[0]=='\\'){
+            path="c:"+path;
+        }else{
+            path=cwd+
+                (cwd.back()=='\\'?"":"\\")+path;
+        }
+
+        std::vector<std::string> parts;
+
+        size_t i=3;
+
+        while(i<path.size()){
+            auto end=path.find('\\',i);
+
+            if(end==std::string::npos)
+                end=path.size();
+
+            auto part=path.substr(i,end-i);
+
+            if(part==".."){
+                if(parts.empty())
+                    return false;
+
+                parts.pop_back();
+            }else if(!part.empty() && part!="."){
+                if(part.find_first_of(
+                    ":*?\"<>|")!=part.npos)
+                    return false;
+
+                if(part.back()=='.' ||
+                   part.back()==' ')
+                    return false;
+
+                parts.push_back(part);
+            }
+
+            i=end+1;
+        }
+
+        path="c:\\";
+
+        for(const auto& part:parts){
+            if(path.back()!='\\')
+                path+='\\';
+
+            path+=part;
+        }
+
+        return path.size()<=255;
+    }
+
+    bool validFile(std::string& path) const {
+        return normalize(path) &&
+            !directories.contains(path) &&
+            directories.contains(parent(path));
+    }
+
+    bool directoryEmpty(
+        const std::string& path) const {
+
+        for(const auto& item:files)
+            if(parent(item.first)==path)
+                return false;
+
+        for(const auto& dir:directories)
+            if(dir!=path && parent(dir)==path)
+                return false;
+
+        return true;
+    }
+
     std::unordered_map<int,uint64_t> descriptors;
 
     uint64_t next=0x770000000000ULL;
+
+    struct FindEntry {
+        std::string name;
+        uint64_t size;
+        bool directory;
+    };
+
+    struct Search {
+        std::vector<FindEntry> entries;
+        size_t index=0;
+    };
+
+    std::unordered_map<uint64_t,Search> searches;
+
+    static bool wildcard(
+        std::string_view pattern,
+        std::string_view name){
+
+        if(pattern=="*.*")
+            pattern="*";
+
+        size_t p=0,n=0;
+        size_t star=std::string_view::npos;
+        size_t retry=0;
+
+        while(n<name.size()){
+            if(p<pattern.size() &&
+               (pattern[p]=='?' ||
+                pattern[p]==name[n])){
+                ++p;
+                ++n;
+            }else if(p<pattern.size() &&
+                     pattern[p]=='*'){
+                star=p++;
+                retry=n;
+            }else if(star!=std::string_view::npos){
+                p=star+1;
+                n=++retry;
+            }else{
+                return false;
+            }
+        }
+
+        while(p<pattern.size() &&
+              pattern[p]=='*')
+            ++p;
+
+        return p==pattern.size();
+    }
+
+    static bool writeFindData(
+        GuestMemory64& mem,
+        uint64_t address,
+        const FindEntry& entry){
+
+        if(entry.name.size()>=260)
+            return false;
+
+        std::array<uint8_t,592> data{};
+
+        const uint32_t attributes=
+            entry.directory?0x10:0x80;
+
+        const uint32_t high=entry.size>>32;
+        const uint32_t low=uint32_t(entry.size);
+
+        memcpy(data.data(),&attributes,4);
+        memcpy(data.data()+28,&high,4);
+        memcpy(data.data()+32,&low,4);
+
+        // UTF-16 cFileName starts at offset 44.
+        for(size_t i=0;i<entry.name.size();++i)
+            data[44+i*2]=uint8_t(entry.name[i]);
+
+        return mem.write(address,data)
+            ==GuestMemory64::Fault::none;
+    }
+
     bool isOpen(const std::string& path) const {
         return std::any_of(streams.begin(),streams.end(),[&](const auto& item){return item.second.path==path;});
     }
@@ -65,10 +251,190 @@ public:
         auto put=[&](uint64_t ptr,uint64_t value,unsigned size){
             return mem.write(ptr,{reinterpret_cast<const uint8_t*>(&value),size})==F::none;
         };
-        auto valid=[](const std::string& path){
-            return !path.empty() && path!="." && path!=".." && path.find_first_of("/\\:")==path.npos;
-        };
-        if(n=="GetDiskFreeSpaceExW"){
+        auto valid=[&](std::string& path){return validFile(path);};
+        
+            if(n=="FindFirstFileExW"){
+                auto findFail=[&](uint32_t code){
+                    error=code;
+                    ret=UINT64_MAX;
+                    return true;
+                };
+
+                if(b>1 || d>1 || arg5 ||
+                   (arg6&~2ULL))
+                    return findFail(50);
+
+                std::string path;
+
+                if(!string(mem,a,path,255,true) ||
+                   path.empty())
+                    return findFail(123);
+
+                for(auto& ch:path){
+                    if(ch=='/')ch='\\';
+                    if(ch>='A' && ch<='Z')
+                        ch=char(ch+32);
+                }
+
+                const auto split=path.rfind('\\');
+
+                std::string dir=
+                    split==path.npos?".": 
+                    path.substr(0,split+1);
+
+                std::string pattern=
+                    split==path.npos?path:
+                    path.substr(split+1);
+
+                if(pattern.empty() ||
+                   pattern.find_first_of(
+                       ":\"<>|")!=pattern.npos)
+                    return findFail(123);
+
+                if(!normalize(dir) ||
+                   !directories.contains(dir))
+                    return findFail(3);
+
+                if(!writable(c,592))
+                    return findFail(998);
+
+                if(searches.size()>=64)
+                    return findFail(4);
+
+                Search search;
+
+                for(const auto& item:files){
+                    if(d==1 || parent(item.first)!=dir)
+                        continue;
+
+                    auto name=item.first.substr(
+                        item.first.rfind('\\')+1);
+
+                    if(wildcard(pattern,name))
+                        search.entries.push_back({
+                            name,item.second.size(),false
+                        });
+                }
+
+                for(const auto& item:directories){
+                    if(item==dir || parent(item)!=dir)
+                        continue;
+
+                    auto name=item.substr(
+                        item.rfind('\\')+1);
+
+                    if(wildcard(pattern,name))
+                        search.entries.push_back({
+                            name,0,true
+                        });
+                }
+
+                if(search.entries.empty())
+                    return findFail(2);
+
+                std::sort(
+                    search.entries.begin(),
+                    search.entries.end(),
+                    [](const auto& x,const auto& y){
+                        return x.name<y.name;
+                    });
+
+                if(!writeFindData(
+                    mem,c,search.entries.front()))
+                    return findFail(998);
+
+                search.index=1;
+
+                ret=next++;
+                searches.emplace(ret,std::move(search));
+
+                return true;
+            }
+
+            if(n=="FindNextFileW"){
+                auto it=searches.find(a);
+
+                if(it==searches.end())
+                    return fail(6);
+
+                auto& search=it->second;
+
+                if(search.index>=search.entries.size())
+                    return fail(18);
+
+                if(!writable(b,592))
+                    return fail(998);
+
+                if(!writeFindData(
+                    mem,b,search.entries[search.index]))
+                    return fail(998);
+
+                ++search.index;
+                ret=1;
+                return true;
+            }
+
+            if(n=="FindClose"){
+                if(!searches.erase(a))
+                    return fail(6);
+
+                ret=1;
+                return true;
+            }
+
+            if(n=="CreateDirectoryW"){
+                std::string path;
+
+                if(b)
+                    return fail(50);
+
+                if(!string(mem,a,path,255,true) ||
+                   !normalize(path))
+                    return fail(123);
+
+                if(directories.contains(path) ||
+                   files.contains(path))
+                    return fail(183);
+
+                if(!directories.contains(parent(path)))
+                    return fail(3);
+
+                if(directories.size()>=256)
+                    return fail(112);
+
+                directories.insert(path);
+                ret=1;
+                return true;
+            }
+
+            if(n=="GetTempPathW"){
+                const std::string path="C:\\Temp\\";
+                const uint32_t required=path.size()+1;
+
+                if(uint32_t(a)<required){
+                    ret=required;
+                    return true;
+                }
+
+                std::vector<uint8_t> wide;
+
+                for(unsigned char ch:path){
+                    wide.push_back(ch);
+                    wide.push_back(0);
+                }
+
+                wide.push_back(0);
+                wide.push_back(0);
+
+                if(!writable(b,wide.size()))
+                    return fail(998);
+
+                ret=path.size();
+
+                return mem.write(b,wide)==F::none;
+            }
+
+            if(n=="GetDiskFreeSpaceExW"){
             std::string root;
             if(a && (!string(mem,a,root,255,true) || root!="."))return fail(3);
             if((b&&!writable(b,8)) || (c&&!writable(c,8)) || (d&&!writable(d,8)))return fail(998);
@@ -78,6 +444,31 @@ public:
         if(n=="CreateFileW" || n=="CreateFileA" || n=="DeleteFileW" || n.starts_with("GetFileAttributes") || n=="MoveFileExW"){
             std::string path;
             if(!string(mem,a,path,255,n!="GetFileAttributesA" && n!="CreateFileA"))return fail(123);
+            if(n.starts_with("GetFileAttributes")){
+                if(!normalize(path))
+                    return fail(123);
+
+                if(directories.contains(path)){
+                    if(n=="GetFileAttributesExW"){
+                        if(uint32_t(b)!=0)
+                            return fail(87);
+
+                        if(!writable(c,36))
+                            return fail(998);
+
+                        std::array<uint8_t,36> info{};
+                        info[0]=0x10;
+
+                        ret=1;
+                        return mem.write(c,info)
+                            ==F::none;
+                    }
+
+                    ret=0x10;
+                    return true;
+                }
+            }
+
             if(!valid(path))return fail(123);
             auto file=files.find(path);
             const bool exists=file!=files.end();
@@ -301,9 +692,7 @@ public:
             if(!string(mem,a,path,255,n=="_wopen"))
                 return fail(22);
 
-            if(path.empty() || path=="." ||
-               path==".." ||
-               path.find_first_of("/\\\\:")!=path.npos)
+            if(!validFile(path))
                 return fail(13);
 
             const uint32_t flags=uint32_t(b);
@@ -483,23 +872,51 @@ public:
         if (name=="remove" || name=="_wremove") {
             std::string path;
             if(!string(mem,a,path,255,name=="_wremove"))return false;
-            if(!files.contains(path))return fail(2,UINT32_MAX);
+            if(!validFile(path))
+                    return fail(13,UINT32_MAX);
+                if(!files.contains(path))
+                    return fail(2,UINT32_MAX);
             if(isOpen(path))return fail(13,UINT32_MAX);
             used-=files.at(path).size();files.erase(path);result=0;return true;
         }
 
-        if(name=="_wrename"){
+        
+            if(name=="_wchdir" || name=="_wrmdir"){
+                std::string path;
+
+                if(!string(mem,a,path,255,true) ||
+                   !normalize(path))
+                    return fail(22,UINT32_MAX);
+
+                if(!directories.contains(path))
+                    return fail(2,UINT32_MAX);
+
+                if(name=="_wchdir"){
+                    cwd=path;
+                    result=0;
+                    return true;
+                }
+
+                if(path=="c:\\" || path==cwd ||
+                   cwd.starts_with(path+"\\"))
+                    return fail(13,UINT32_MAX);
+
+                if(!directoryEmpty(path))
+                    return fail(41,UINT32_MAX);
+
+                directories.erase(path);
+                result=0;
+                return true;
+            }
+
+            if(name=="_wrename"){
             std::string source,dest;
 
             if(!string(mem,a,source,255,true) ||
                !string(mem,b,dest,255,true))
                 return fail(22,UINT32_MAX);
 
-            auto valid=[](const std::string& path){
-                return !path.empty() &&
-                    path!="." && path!=".." &&
-                    path.find_first_of("/\\:")==path.npos;
-            };
+            auto valid=[&](std::string& path){return validFile(path);};
 
             if(!valid(source) || !valid(dest))
                 return fail(13,UINT32_MAX);
@@ -585,7 +1002,7 @@ public:
         if (name=="fopen" || name=="_wfopen") {
             std::string path,mode;
             if (!string(mem,a,path,255,name=="_wfopen") || !string(mem,b,mode,5,name=="_wfopen")) return false;
-            if (path.empty() || path=="." || path==".." || path.find_first_of("/\\:")!=path.npos) return fail(13,0);
+            if(!validFile(path)) return fail(13,0);
             // Text translation is unavailable. Require an explicit binary mode.
             if (mode!="rb" && mode!="wb" && mode!="ab" && mode!="rb+" && mode!="wb+" && mode!="ab+" &&
                 mode!="r+b" && mode!="w+b" && mode!="a+b") return fail(22,0);

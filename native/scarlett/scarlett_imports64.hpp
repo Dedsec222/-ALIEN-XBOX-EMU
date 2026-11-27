@@ -326,6 +326,13 @@ public:
         if(dll=="api-ms-win-core-file-l1-1-0.dll" && symbol=="GetFileInformationByHandle") address=StubBase+0x2260;
         if(dll=="api-ms-win-crt-filesystem-l1-1-0.dll" && symbol=="_lock_file") address=StubBase+0x2270;
         if(dll=="api-ms-win-crt-filesystem-l1-1-0.dll" && symbol=="_unlock_file") address=StubBase+0x2280;
+        if(dll=="api-ms-win-core-file-l1-1-0.dll" && symbol=="CreateDirectoryW") address=StubBase+0x2290;
+        if(dll=="api-ms-win-core-file-l1-2-0.dll" && symbol=="GetTempPathW") address=StubBase+0x22a0;
+        if(dll=="api-ms-win-crt-filesystem-l1-1-0.dll" && symbol=="_wchdir") address=StubBase+0x22b0;
+        if(dll=="api-ms-win-crt-filesystem-l1-1-0.dll" && symbol=="_wrmdir") address=StubBase+0x22c0;
+        if(dll=="api-ms-win-core-file-l1-1-0.dll" && symbol=="FindFirstFileExW") address=StubBase+0x22d0;
+        if(dll=="api-ms-win-core-file-l1-1-0.dll" && symbol=="FindNextFileW") address=StubBase+0x22e0;
+        if(dll=="api-ms-win-core-file-l1-1-0.dll" && symbol=="FindClose") address=StubBase+0x22f0;
         if(dll=="api-ms-win-crt-locale-l1-1-0.dll" && symbol=="_configthreadlocale") address=StubBase+0x530;
         if(dll=="api-ms-win-core-synch-l1-1-0.dll" && symbol=="InitializeCriticalSectionAndSpinCount") address=StubBase+0x540;
         if(dll=="api-ms-win-core-synch-l1-1-0.dll" && symbol=="InitializeCriticalSection") address=StubBase+0x550;
@@ -1797,6 +1804,29 @@ public:
             return guestFiles.call(
                 n,memory,rcx,rdx,r8,r9,
                 rax,CrtBase+24);
+        }
+
+        
+        if(n=="CreateDirectoryW" ||
+           n=="GetTempPathW"){
+            return guestFiles.winCall(
+                n,memory,rcx,rdx,r8,r9,
+                arg5,arg6,arg7,rax,lastError);
+        }
+
+        if(n=="_wchdir" || n=="_wrmdir"){
+            return guestFiles.call(
+                n,memory,rcx,rdx,r8,r9,
+                rax,CrtBase+24);
+        }
+
+        
+        if(n=="FindFirstFileExW" ||
+           n=="FindNextFileW" ||
+           n=="FindClose"){
+            return guestFiles.winCall(
+                n,memory,rcx,rdx,r8,r9,
+                arg5,arg6,arg7,rax,lastError);
         }
 
         // C-locale CRT services.
