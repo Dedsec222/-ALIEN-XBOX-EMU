@@ -1,0 +1,44 @@
+name: ALIEN MOBILE V58
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Install Android SDK
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+
+      - name: Build native launcher APK
+        run: |
+          gradle --no-daemon :alien-mobile:assembleDebug
+
+      - name: Verify APK
+        run: |
+          APK=alien-mobile/build/outputs/apk/debug/alien-mobile-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$APK"
+          unzip -l "$APK" | grep libalien_fex_exec.so
+          unzip -l "$APK" | grep libalien_dxil_exec.so
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ALIEN-MOBILE-V58-ARM64
+          path: alien-mobile/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
